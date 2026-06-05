@@ -1,6 +1,8 @@
 package logger
 
 import (
+	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,15 +13,22 @@ import (
 	"news_proxy/models"
 )
 
-// Writer 每日 JSON 文件写入器，线程安全
+// Writer 每日 JSONL 文件写入器，线程安全。
+//
+// JSONL (JSON Lines) 每行一个完整 JSON 对象，以 \n 结尾。
+//
+// 文件示例 (data/2026-06-05.jsonl)：
+//
+//	{"id":"1","problem":"...","thinking":"...","solution":"...","difficulty":"medium","category":"文章摘要","timestamp":"2026-06-05T11:00:00.000Z","hash":"a1b2c3..."}
+//	{"id":"2","problem":"...","thinking":"...","solution":"...","difficulty":"easy","category":"兴趣过滤","timestamp":"2026-06-05T11:05:00.000Z","hash":"d4e5f6..."}
 type Writer struct {
 	mu         sync.Mutex
 	dataDir    string
 	filePrefix string
-	counter    map[string]int // key: date string "2006-01-02", value: current max ID
+	counter    map[string]int // key: "2006-01-02", value: 当日当前最大数字 ID
 }
 
-// NewWriter 创建新的写入器
+// NewWriter 创建写入器
 func NewWriter(dataDir, filePrefix string) *Writer {
 	return &Writer{
 		dataDir:    dataDir,
@@ -28,7 +37,8 @@ func NewWriter(dataDir, filePrefix string) *Writer {
 	}
 }
 
-// Save 保存一条记录到当日的 JSON 文件，返回分配后的记录（含 ID）
+// Save 以 JSONL 格式追加一条记录到当日文件。
+// 自动分配 ID（当日自增数字，存储为字符串），自动填充 Timestamp 和 Hash。
 func (w *Writer) Save(record *models.SummarizeRecord) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -36,84 +46,102 @@ func (w *Writer) Save(record *models.SummarizeRecord) error {
 	now := time.Now()
 	dateStr := now.Format("2006-01-02")
 
-	// 确保数据目录存在
 	if err := os.MkdirAll(w.dataDir, 0755); err != nil {
 		return fmt.Errorf("create data dir: %w", err)
 	}
 
-	// 读取已有记录
-	records, err := w.readDayFile(dateStr)
+	// 首次写入当天时，从已有文件回读最大数字 ID
+	if w.counter[dateStr] == 0 {
+		w.counter[dateStr] = w.scanMaxNumericID(dateStr)
+	}
+
+	// 分配 ID（自增整数）
+	w.counter[dateStr]++
+	record.ID = w.counter[dateStr]
+	record.Timestamp = now.UTC()
+
+	// 计算问题内容的 SHA256 哈希
+	if record.Hash == "" && record.Problem != "" {
+		h := sha256.Sum256([]byte(record.Problem))
+		record.Hash = fmt.Sprintf("%x", h)
+	}
+
+	// 序列化为单行 JSON + \n
+	line, err := json.Marshal(record)
 	if err != nil {
-		return fmt.Errorf("read day file: %w", err)
+		return fmt.Errorf("marshal record: %w", err)
 	}
+	line = append(line, '\n')
 
-	// 分配 ID（当日自增）
-	maxID := w.counter[dateStr]
-	for _, r := range records {
-		if r.ID > maxID {
-			maxID = r.ID
-		}
-	}
-	record.ID = maxID + 1
-	record.CreatedAt = now
-	w.counter[dateStr] = record.ID
-
-	// 追加记录
-	records = append(records, *record)
-
-	// 写回文件
-	return w.writeDayFile(dateStr, records)
-}
-
-// readDayFile 读取某日的 JSON 文件，返回记录数组
-func (w *Writer) readDayFile(dateStr string) ([]models.SummarizeRecord, error) {
-	filePath := w.dayFilePath(dateStr)
-
-	data, err := os.ReadFile(filePath)
+	// 追加写入
+	f, err := os.OpenFile(w.dayFilePath(dateStr), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return []models.SummarizeRecord{}, nil
-		}
-		return nil, err
+		return fmt.Errorf("open file: %w", err)
 	}
+	defer f.Close()
 
-	// 空文件处理
-	if len(data) == 0 {
-		return []models.SummarizeRecord{}, nil
-	}
-
-	var records []models.SummarizeRecord
-	if err := json.Unmarshal(data, &records); err != nil {
-		// 如果解析失败，返回空数组（避免数据丢失，旧文件保留）
-		return nil, fmt.Errorf("unmarshal records from %s: %w", filePath, err)
-	}
-
-	return records, nil
-}
-
-// writeDayFile 将记录数组写回文件
-func (w *Writer) writeDayFile(dateStr string, records []models.SummarizeRecord) error {
-	filePath := w.dayFilePath(dateStr)
-
-	data, err := json.MarshalIndent(records, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal records: %w", err)
-	}
-
-	if err := os.WriteFile(filePath, data, 0644); err != nil {
-		return fmt.Errorf("write file %s: %w", filePath, err)
+	if _, err := f.Write(line); err != nil {
+		return fmt.Errorf("write line: %w", err)
 	}
 
 	return nil
 }
 
-// dayFilePath 生成当日的文件路径
+// scanMaxNumericID 逐行扫描 JSONL 文件，返回最大数字 ID（无文件返回 0）
+func (w *Writer) scanMaxNumericID(dateStr string) int {
+	f, err := os.Open(w.dayFilePath(dateStr))
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+
+	maxID := 0
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		var r models.SummarizeRecord
+		if err := json.Unmarshal(scanner.Bytes(), &r); err != nil {
+			continue
+		}
+		if r.ID > maxID {
+			maxID = r.ID
+		}
+	}
+	return maxID
+}
+
+// readDayFile 逐行读取 JSONL 文件，返回全部记录
+func (w *Writer) readDayFile(dateStr string) ([]models.SummarizeRecord, error) {
+	f, err := os.Open(w.dayFilePath(dateStr))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer f.Close()
+
+	var records []models.SummarizeRecord
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		var r models.SummarizeRecord
+		if err := json.Unmarshal(scanner.Bytes(), &r); err != nil {
+			continue
+		}
+		records = append(records, r)
+	}
+	if err := scanner.Err(); err != nil {
+		return records, fmt.Errorf("scan file: %w", err)
+	}
+	return records, nil
+}
+
+// dayFilePath 生成当日 JSONL 文件路径
 func (w *Writer) dayFilePath(dateStr string) string {
-	filename := w.filePrefix + dateStr + ".json"
+	filename := w.filePrefix + dateStr + ".jsonl"
 	return filepath.Join(w.dataDir, filename)
 }
 
-// GetRecords 获取指定日期的所有记录
+// GetRecords 获取指定日期的全部记录（线程安全）
 func (w *Writer) GetRecords(dateStr string) ([]models.SummarizeRecord, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

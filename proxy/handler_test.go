@@ -179,6 +179,37 @@ func TestParseResponse_XMLMarkers(t *testing.T) {
 	t.Logf("output: %q", output)
 }
 
+func TestParseResponse_ReasoningContent(t *testing.T) {
+	// 模拟 llama.cpp/Gemma 返回 reasoning_content 字段
+	resp := &models.ChatCompletionResponse{
+		Choices: []models.ChatCompletionChoice{
+			{
+				Index: 0,
+				Message: models.ChatMessage{
+					Role:             "assistant",
+					Content:          "这是给用户的最终输出内容。",
+					ReasoningContent: "首先分析用户意图，然后从三个维度展开思考：1）语义分析 2）功能分析 3）影响评估。",
+				},
+			},
+		},
+	}
+
+	thinking, output := parseResponse(resp)
+
+	if thinking == "" {
+		t.Error("thinking should use reasoning_content when available")
+	}
+	if output == "" {
+		t.Error("output should use content when reasoning_content present")
+	}
+	if thinking == output {
+		t.Error("thinking and output should be different when reasoning_content exists")
+	}
+
+	t.Logf("thinking: %q", thinking)
+	t.Logf("output: %q", output)
+}
+
 func min(a, b int) int {
 	if a < b {
 		return a

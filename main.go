@@ -45,13 +45,17 @@ func main() {
 	// 注册路由（Go 1.22 支持方法模式）
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/summarize", handler.HandleSummarize)
+	mux.HandleFunc("POST /v1/chat/completions", handler.HandleChatCompletions)
 	mux.HandleFunc("GET /api/v1/health", handler.HandleHealth)
 	mux.HandleFunc("GET /api/v1/records", handler.HandleGetRecords)
+
+	// 请求日志中间件
+	loggedMux := proxy.LoggingMiddleware(mux)
 
 	// 创建 HTTP Server 实例（用于优雅关闭）
 	srv := &http.Server{
 		Addr:    cfg.Server.Listen,
-		Handler: mux,
+		Handler: loggedMux,
 	}
 
 	// 优雅关闭：监听系统信号
