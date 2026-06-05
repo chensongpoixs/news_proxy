@@ -1,0 +1,17 @@
+# 编译产物
+news_proxy
+
+# 数据目录
+data/
+
+# 本地配置（含敏感信息）
+config.yaml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store

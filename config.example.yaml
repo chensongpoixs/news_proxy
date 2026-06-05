@@ -1,0 +1,15 @@
+# News Proxy 配置文件
+server:
+  listen: ":9090"                    # 代理监听地址
+
+llamacpp:
+  base_url: "http://127.0.0.1:20002" # llama.cpp 服务地址
+  chat_endpoint: "/v1/chat/completions"  # OpenAI 兼容 API 端点
+  model: "qwen2.5-7b-instruct"       # 模型名称
+  temperature: 0.7
+  max_tokens: 2048
+  timeout: 120                        # 请求超时（秒）
+
+storage:
+  data_dir: "./data"                 # 数据存储目录
+  file_prefix: ""                    # 文件名前缀（可选）
