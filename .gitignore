@@ -13,5 +13,8 @@ config.yaml
 *.swp
 *.swo
 
+# ModelScope 本地仓库
+modelscope_repo/
+
 # OS
 .DS_Store
