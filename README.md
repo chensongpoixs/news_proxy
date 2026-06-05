@@ -99,6 +99,15 @@ news_proxy/
     └── ...
 ```
 
+ 启动方式
+
+  # 编译
+  go build -o news_proxy .
+
+  # 启动（需先启动 llama.cpp 服务）
+  ./news_proxy -config config.yaml
+
+
 ---
 
 ## 4. 数据结构详解
