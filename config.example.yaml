@@ -13,3 +13,12 @@ llamacpp:
 storage:
   data_dir: "./data"                 # 数据存储目录
   file_prefix: ""                    # 文件名前缀（可选）
+
+modelscope:
+  enabled: false                     # 是否启用自动上传
+  dataset_id: "chensongpoixs/TechInfoAI-Multitask"  # ModelScope 数据集 ID
+  access_token: ""                   # ModelScope 访问令牌（从 https://www.modelscope.cn/my/myaccesstoken 获取）
+  git_email: "bot@news-proxy.local"  # git commit 邮箱
+  git_user: "news-proxy-bot"         # git commit 用户名
+  upload_interval_hours: 6           # 定时上传间隔（小时），0 表示仅手动上传
+  work_dir: "./modelscope_repo"      # 本地 git 仓库工作目录

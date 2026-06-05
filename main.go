@@ -14,6 +14,7 @@ import (
 	"news_proxy/config"
 	"news_proxy/logger"
 	"news_proxy/proxy"
+	"news_proxy/uploader"
 )
 
 func main() {
@@ -39,6 +40,52 @@ func main() {
 	// 初始化 logger
 	writer := logger.NewWriter(cfg.Storage.DataDir, cfg.Storage.FilePrefix)
 
+	// 初始化上传器（若启用）
+	var up *uploader.Uploader
+	if cfg.ModelScope.Enabled {
+		up, err = uploader.NewUploader(cfg.ModelScope, cfg.Storage.DataDir, cfg.Storage.FilePrefix)
+		if err != nil {
+			log.Fatalf("[FATAL] 初始化 ModelScope 上传器失败: %v", err)
+		}
+
+		// 启动时后台异步上传一次
+		go func() {
+			log.Printf("[INFO] 启动时执行首次上传检查...")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+
+			if files, err := up.Upload(ctx); err != nil {
+				log.Printf("[ERROR] 启动上传失败: %v", err)
+			} else if len(files) > 0 {
+				log.Printf("[INFO] 启动上传完成，%d 个文件: %v", len(files), files)
+			} else {
+				log.Printf("[INFO] 启动上传：无新文件需要上传")
+			}
+		}()
+
+		// 定时上传 goroutine
+		if cfg.ModelScope.UploadIntervalHours > 0 {
+			go func() {
+				interval := time.Duration(cfg.ModelScope.UploadIntervalHours) * time.Hour
+				log.Printf("[INFO] 定时上传已启动，间隔 %d 小时", cfg.ModelScope.UploadIntervalHours)
+				ticker := time.NewTicker(interval)
+				defer ticker.Stop()
+				for range ticker.C {
+					log.Printf("[INFO] 定时上传触发...")
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					if files, err := up.Upload(ctx); err != nil {
+						log.Printf("[ERROR] 定时上传失败: %v", err)
+					} else if len(files) > 0 {
+						log.Printf("[INFO] 定时上传完成，%d 个文件: %v", len(files), files)
+					} else {
+						log.Printf("[INFO] 定时上传：无新文件需要上传")
+					}
+					cancel()
+				}
+			}()
+		}
+	}
+
 	// 初始化 handler
 	handler := proxy.NewHandler(cfg, writer)
 
@@ -48,6 +95,9 @@ func main() {
 	mux.HandleFunc("POST /v1/chat/completions", handler.HandleChatCompletions)
 	mux.HandleFunc("GET /api/v1/health", handler.HandleHealth)
 	mux.HandleFunc("GET /api/v1/records", handler.HandleGetRecords)
+	if up != nil {
+		mux.HandleFunc("POST /api/v1/upload", proxy.MakeHandleUpload(up))
+	}
 
 	// 请求日志中间件
 	loggedMux := proxy.LoggingMiddleware(mux)
@@ -81,6 +131,9 @@ func main() {
 	fmt.Printf("  llama.cpp:    %s%s\n", cfg.LlamaCPP.BaseURL, cfg.LlamaCPP.ChatEndpoint)
 	fmt.Printf("  模型:         %s\n", cfg.LlamaCPP.Model)
 	fmt.Printf("  数据目录:     %s\n", cfg.Storage.DataDir)
+	if up != nil {
+		fmt.Printf("  ModelScope:   %s (自动上传已启用，间隔 %dh)\n", cfg.ModelScope.DatasetID, cfg.ModelScope.UploadIntervalHours)
+	}
 	fmt.Println("============================================")
 
 	// 启动 HTTP 服务

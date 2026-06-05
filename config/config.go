@@ -9,9 +9,10 @@ import (
 
 // Config 总配置结构
 type Config struct {
-	Server    ServerConfig    `yaml:"server"`
-	LlamaCPP  LlamaCPPConfig  `yaml:"llamacpp"`
-	Storage   StorageConfig   `yaml:"storage"`
+	Server     ServerConfig     `yaml:"server"`
+	LlamaCPP   LlamaCPPConfig   `yaml:"llamacpp"`
+	Storage    StorageConfig    `yaml:"storage"`
+	ModelScope ModelScopeConfig `yaml:"modelscope"`
 }
 
 // ServerConfig HTTP 服务配置
@@ -35,6 +36,17 @@ type StorageConfig struct {
 	FilePrefix string `yaml:"file_prefix"`
 }
 
+// ModelScopeConfig ModelScope 数据集上传配置
+type ModelScopeConfig struct {
+	Enabled             bool   `yaml:"enabled"`
+	DatasetID           string `yaml:"dataset_id"`            // 如 "chensongpoixs/TechInfoAI-Multitask"
+	AccessToken         string `yaml:"access_token"`          // ModelScope 访问令牌
+	GitEmail            string `yaml:"git_email"`             // git commit 使用的邮箱
+	GitUser             string `yaml:"git_user"`              // git commit 使用的用户名
+	UploadIntervalHours int    `yaml:"upload_interval_hours"` // 定时上传间隔（小时），0 表示仅手动上传
+	WorkDir             string `yaml:"work_dir"`              // 本地 git 仓库工作目录
+}
+
 // DefaultConfig 返回带默认值的配置
 func DefaultConfig() *Config {
 	return &Config{
@@ -52,6 +64,15 @@ func DefaultConfig() *Config {
 		Storage: StorageConfig{
 			DataDir:    "./data",
 			FilePrefix: "",
+		},
+		ModelScope: ModelScopeConfig{
+			Enabled:             false,
+			DatasetID:           "chensongpoixs/TechInfoAI-Multitask",
+			AccessToken:         "",
+			GitEmail:            "bot@news-proxy.local",
+			GitUser:             "news-proxy-bot",
+			UploadIntervalHours: 6,
+			WorkDir:             "./modelscope_repo",
 		},
 	}
 }

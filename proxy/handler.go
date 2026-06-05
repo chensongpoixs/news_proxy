@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"news_proxy/config"
 	"news_proxy/logger"
 	"news_proxy/models"
+	"news_proxy/uploader"
 )
 
 // Handler HTTP 代理处理器
@@ -580,6 +582,42 @@ func (h *Handler) HandleGetRecords(w http.ResponseWriter, r *http.Request) {
 		Message: "ok",
 		Data:    records,
 	})
+}
+
+// HandleUpload 手动触发上传到 ModelScope
+func MakeHandleUpload(up *uploader.Uploader) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, models.APIResponse{
+				Code:    -1,
+				Message: "only POST method is allowed",
+			})
+			return
+		}
+
+		log.Println("┌─────────────────────────────────────────────────────────────────────────────┐")
+		log.Println("│ 📤 [手动上传] 触发 ModelScope 数据集上传                                       │")
+		log.Println("└─────────────────────────────────────────────────────────────────────────────┘")
+
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		defer cancel()
+
+		files, err := up.Upload(ctx)
+		if err != nil {
+			log.Printf("[ERROR] 手动上传失败: %v", err)
+			writeJSON(w, http.StatusInternalServerError, models.APIResponse{
+				Code:    -1,
+				Message: "upload failed: " + err.Error(),
+			})
+			return
+		}
+
+		log.Printf("[INFO] 手动上传完成，%d 个文件: %v", len(files), files)
+		writeJSON(w, http.StatusOK, models.APIResponse{
+			Code:    0,
+			Message: fmt.Sprintf("upload completed, %d files uploaded", len(files)),
+		})
+	}
 }
 
 // ============================================================================
